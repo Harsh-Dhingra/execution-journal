@@ -232,3 +232,17 @@ def test_meta_records_justification_provenance(journal):
                            meta={"justification_source": "model"}):
         pass
     assert _by_name(journal, "search").meta == {"justification_source": "model"}
+
+
+def test_a_failed_save_still_pops_the_parent_stack(journal):
+    """A locked database must not leave one step parenting the remainder of the run."""
+    handle = journal.step("doomed")
+    journal._store.save = lambda event: (_ for _ in ()).throw(RuntimeError("db locked"))
+
+    with pytest.raises(RuntimeError, match="db locked"):
+        handle.close()
+
+    del journal._store.save
+    with journal.step("after"):
+        pass
+    assert _by_name(journal, "after").parent_id == journal.root_id

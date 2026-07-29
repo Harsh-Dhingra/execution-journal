@@ -23,8 +23,8 @@ _PARENTS: ContextVar[dict[str, tuple[str, ...]]] = ContextVar("_ej_parents", def
 
 
 def safe_repr(value: Any, limit: int) -> str:
-    """``repr(value)`` clipped to ``limit`` characters, never raising — instrumentation
-    must not break the call it wraps, so a failing ``__repr__`` is recorded, not raised."""
+    """``repr(value)`` clipped to ``limit`` chars, never raising — instrumentation must not
+    break the call it wraps, so a failing ``__repr__`` is recorded rather than raised."""
     try:
         text = repr(value)
     except Exception as exc:  # noqa: BLE001 - any repr failure, however exotic
@@ -59,8 +59,10 @@ class _StepHandle:
     def close(self, status: Status = Status.COMPLETED) -> JournalEvent:
         """Close the entry, persist it, and pop it off the parent stack."""
         self.event.finish(status)
-        self.journal._store.save(self.event)
-        self.journal._pop(self.token)
+        try:
+            self.journal._store.save(self.event)
+        finally:  # a failed save must not leave this step parenting the rest of the run
+            self.journal._pop(self.token)
         return self.event
 
     def __enter__(self) -> _StepHandle:
@@ -106,8 +108,8 @@ class Journal:
     def _pop(self, token: Any) -> None:
         try:
             _PARENTS.reset(token)
-        except ValueError:  # closed from a different context than it was opened in
-            pass
+        except ValueError:
+            pass  # closed from a different context than it was opened in
 
     def step(
         self, name: str, goal: str | None = None, justification: str | None = None,
@@ -116,11 +118,10 @@ class Journal:
     ) -> _StepHandle:
         """Open a step; extra keyword arguments are recorded as its inputs.
 
-        Saved immediately as RUNNING (a run in progress is already visible in
-        the file) and pushed onto the parent stack, so steps opened inside it
-        become children. ``goal``, ``justification``, ``kind`` and ``meta`` are
-        reserved names — record inputs so named via ``record_input``.
-        """
+        Saved immediately as RUNNING (a run in progress is already visible in the
+        file) and pushed onto the parent stack, so steps opened inside it become
+        children. ``goal``, ``justification``, ``kind`` and ``meta`` are reserved
+        names — record inputs so named via ``record_input``."""
         event = JournalEvent(
             run_id=self.run_id, kind=kind, name=name, parent_id=self._parent(),
             goal=goal, justification=justification,

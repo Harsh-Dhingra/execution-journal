@@ -149,9 +149,50 @@ for name, result in replayer.replay_from(run_id, event_id):
     print(name, result)
 ```
 
+## Tier 2 in your own tool loop
+
+The `integrations/` modules are provider adapters — copy the two files you need next to your agent
+(`justification.py` plus one adapter). They import no SDK, so they work with the Anthropic SDK, the
+OpenAI SDK, raw HTTP, or anything speaking either wire shape.
+
+```python
+from execution_journal import Journal
+from provider_journal import journaled_tools, tool_results
+
+journal = Journal(goal="Answer the user's question about the approval gate")
+
+response = client.messages.create(
+    model="claude-opus-5",
+    max_tokens=4096,
+    tools=journaled_tools(TOOLS),      # required `justification` injected into each schema
+    messages=messages,
+)
+
+results = tool_results(journal, response, {"github_search": github_search})
+messages += [{"role": "assistant", "content": response.content},
+             {"role": "user", "content": results}]
+```
+
+Every tool call becomes a journal entry carrying the model's own justification, and `results` is
+already shaped for the provider you called — `tool_result` blocks for Anthropic, `role: "tool"`
+messages for OpenAI. Your tool functions never see the injected argument.
+
+The field lives in a different place in each schema dialect, and all three are handled:
+
+| Dialect | Where the schema lives |
+|---|---|
+| Anthropic Messages | `input_schema` |
+| OpenAI chat completions | `function.parameters` |
+| aisuite | generated from the function signature — see below |
+
+Prefer to dispatch yourself? `tool_calls(response)` returns one dict per call — `name`, `args` with
+the justification already stripped, `justification` (`None` if the model omitted it, never
+fabricated), `id`, and `provider` — and you open the journal entry however you like.
+
 ## aisuite integration
 
-Optional: install the `[aisuite]` extra. The wrapper journals every completion (hashing message content rather than storing it) and injects the Tier 2 `justification` parameter into your tool schemas.
+Optional: install the `[aisuite]` extra. `JournaledClient` journals every completion (hashing
+message content rather than storing it) and injects the Tier 2 parameter into your tools.
 
 ```python
 import aisuite
@@ -162,20 +203,24 @@ journal = Journal(goal="Answer the user's question")
 client = JournaledClient(journal, aisuite.Client())
 
 response = client.chat.completions.create(
-    model="anthropic:claude-sonnet-5",
+    model="anthropic:claude-opus-5",
     messages=[{"role": "user", "content": question}],
     tools=[github_search],          # plain Python callables, as aisuite expects
 )
 # each tool call is journaled with the model's own justification
 ```
 
-Dispatching tools yourself instead? `journaled_tool_calls(response)` returns `(name, cleaned_args, justification)` per call, and `@journal_tool(journal)` picks the justification up automatically. Model-declared beats a static one, and `meta.justification_source` records which won.
+Verified end-to-end against aisuite 0.1.14 with a stub provider. Three upstream constraints are
+worth knowing, and they are why the provider adapter above exists:
 
-Verified end-to-end against aisuite 0.1.14 with a stub provider — the injected parameter reaches the provider, the real tool never sees it, and the journal entry carries the model's wording. Three upstream constraints are worth knowing:
-
-- aisuite builds each tool schema from the **function signature and docstring**, so `justified_tool` adds the parameter there rather than to a JSON schema. Use `inject_justification_param` when you hold raw schemas (another SDK, your own dispatch loop).
-- `create()` forwards `tools` to the provider **only when `max_turns` is set**, so the wrapper defaults it to 1. Without it aisuite drops tools silently.
-- aisuite 0.1.14 pins `docstring-parser <0.16`, which uses `ast.NameConstant` — removed in **Python 3.12**. So the aisuite extra runs on Python 3.10–3.11 only. It also imports `pydantic` without declaring it, which is why our extra pulls it in. Neither limitation touches the core library, which stays stdlib-only on 3.10+.
+- aisuite builds each tool schema from the **function signature and docstring**, so `justified_tool`
+  adds the parameter there rather than to a JSON schema.
+- `create()` forwards `tools` to the provider **only when `max_turns` is set**, so the wrapper
+  defaults it to 1. Without it aisuite drops tools silently.
+- aisuite 0.1.14 pins `docstring-parser <0.16`, which uses `ast.NameConstant` — removed in **Python
+  3.12**. So the aisuite extra runs on Python 3.10–3.11 only, and it imports `pydantic` without
+  declaring it, which is why our extra pulls it in. Neither limitation touches the core library or
+  the provider adapter, both of which are stdlib-only on 3.10+.
 
 ## Roadmap
 
