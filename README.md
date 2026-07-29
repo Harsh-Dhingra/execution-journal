@@ -27,7 +27,8 @@ journal.finish("Answered from code evidence; no email sent.")
 That is the whole adoption story: construct a `Journal`, wrap the steps you care about, call `finish`. Everything lands in `.execution_journal.db`, which you can search, export, replay, or attach to a bug report as-is.
 
 ```bash
-pip install execution-journal
+# PyPI release pending; install from source for now
+pip install git+https://github.com/Harsh-Dhingra/execution-journal
 python examples/demo_agent.py     # no API keys, no network — writes a journal and all three exports
 ```
 
@@ -150,7 +151,7 @@ for name, result in replayer.replay_from(run_id, event_id):
 
 ## aisuite integration
 
-Optional: `pip install execution-journal[aisuite]`. The wrapper journals every completion (hashing message content rather than storing it) and injects the Tier 2 `justification` parameter into your tool schemas.
+Optional: install the `[aisuite]` extra. The wrapper journals every completion (hashing message content rather than storing it) and injects the Tier 2 `justification` parameter into your tool schemas.
 
 ```python
 import aisuite
@@ -170,7 +171,11 @@ response = client.chat.completions.create(
 
 Dispatching tools yourself instead? `journaled_tool_calls(response)` returns `(name, cleaned_args, justification)` per call, and `@journal_tool(journal)` picks the justification up automatically. Model-declared beats a static one, and `meta.justification_source` records which won.
 
-Checked against aisuite 0.1.14: `create()` forwards `tools` to the provider only when `max_turns` is set, and aisuite executes tools itself — the wrapper handles both.
+Verified end-to-end against aisuite 0.1.14 with a stub provider — the injected parameter reaches the provider, the real tool never sees it, and the journal entry carries the model's wording. Three upstream constraints are worth knowing:
+
+- aisuite builds each tool schema from the **function signature and docstring**, so `justified_tool` adds the parameter there rather than to a JSON schema. Use `inject_justification_param` when you hold raw schemas (another SDK, your own dispatch loop).
+- `create()` forwards `tools` to the provider **only when `max_turns` is set**, so the wrapper defaults it to 1. Without it aisuite drops tools silently.
+- aisuite 0.1.14 pins `docstring-parser <0.16`, which uses `ast.NameConstant` — removed in **Python 3.12**. So the aisuite extra runs on Python 3.10–3.11 only. It also imports `pydantic` without declaring it, which is why our extra pulls it in. Neither limitation touches the core library, which stays stdlib-only on 3.10+.
 
 ## Roadmap
 

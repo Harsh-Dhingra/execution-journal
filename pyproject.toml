@@ -25,7 +25,10 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-aisuite = ["aisuite"]
+# aisuite 0.1.14 imports pydantic without declaring it, and its docstring-parser
+# pin (<0.16) uses ast.NameConstant, removed in Python 3.12 — so this extra is
+# usable on 3.10-3.11 only. The core library has no such limit.
+aisuite = ["aisuite", "pydantic>=2"]
 dev = ["pytest"]
 
 [tool.hatch.build.targets.wheel]

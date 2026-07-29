@@ -1,39 +1,38 @@
 """Optional aisuite integration — Tier 2 justifications, in the model's words.
 
-A required ``justification`` parameter is injected into every tool schema before
-it reaches the model, so the same generation that picks an action also states
-why; it is stripped before the real tool runs and stored with
-``meta.justification_source = "model"`` (SPEC 8a).
+A required ``justification`` parameter is added to every tool the model sees, so
+the same generation that picks an action also states why; it is stripped before
+the real tool runs and stored with ``meta.justification_source = "model"``
+(SPEC 8a). Everything here is stdlib-only and imports without aisuite.
 
-Checked against aisuite 0.1.14: ``create()`` forwards ``tools`` only with
-``max_turns`` set, and aisuite runs the tools itself in ``Tools.execute_tool``
-— so :class:`JustifiedTools` hooks that loop, while :func:`journaled_tool_calls`
-suits callers dispatching tools themselves. Helpers here are stdlib-only; the
-classes need ``pip install execution-journal[aisuite]``."""
+Verified end-to-end against aisuite 0.1.14, whose tool path shapes this design:
+``create()`` forwards ``tools`` only when ``max_turns`` is set, raises on
+anything that is not an iterable of callables (a ``Tools`` instance included, so
+subclassing it cannot work), and builds each schema from the function *signature*
+and docstring — hence :func:`justified_tool`. Callers holding raw JSON schemas use
+:func:`inject_justification_param` and :func:`journaled_tool_calls`."""
 
 from __future__ import annotations
 
 import copy
 import functools
 import hashlib
+import inspect
 import json
+import re
 from types import SimpleNamespace
 from typing import Any, Callable
 
-try:  # optional — the helpers below work without it
-    from aisuite.utils.tools import Tools as _AisuiteTools
-except ImportError:  # pragma: no cover - only when aisuite is absent
-    _AisuiteTools = object
-
 JUSTIFICATION_FIELD = "justification"
 JUSTIFICATION_KWARG = "_journal_justification"
-JUSTIFICATION_PROMPT = "One sentence: why you are calling this tool now, given the goal."
+JUSTIFICATION_PROMPT = (
+    "One sentence: why you are calling this tool right now, given the current goal."
+)
 
 
 def inject_justification_param(schema: dict[str, Any]) -> dict[str, Any]:
-    """Copy a schema, adding a required ``justification`` string parameter.
-
-    Takes aisuite's flat spec or the OpenAI wrapper; never mutates the input."""
+    """Copy a JSON tool schema, adding a required ``justification`` string; takes
+    aisuite's flat spec or the OpenAI wrapper, and never mutates the input."""
     out = copy.deepcopy(schema)
     target = out["function"] if out.get("type") == "function" else out
     params = target.setdefault("parameters", {})
@@ -48,11 +47,9 @@ def inject_justification_param(schema: dict[str, Any]) -> dict[str, Any]:
 
 def extract_justification(name: str, arguments: dict[str, Any] | str
                           ) -> tuple[str, dict[str, Any], str | None]:
-    """Split a tool call into ``(name, cleaned_args, justification)``.
-
-    The justification never reaches the tool — it rides along as
-    ``_journal_justification``. A model that omits it yields None, not a
-    fabricated string."""
+    """Split a tool call into ``(name, cleaned_args, justification)``; the field
+    rides along as ``_journal_justification`` and never reaches the tool. A model
+    that omits it yields None, not a fabricated string."""
     args = json.loads(arguments) if isinstance(arguments, str) else dict(arguments)
     why = args.pop(JUSTIFICATION_FIELD, None)
     if why is not None:
@@ -74,55 +71,58 @@ def _provenance(declared: str | None, static: str | None) -> tuple[str | None, d
     return why, {"justification_source": "model" if declared else "developer"}
 
 
+def _signature_with_justification(fn: Callable[..., Any]) -> inspect.Signature:
+    # the tool's signature plus a required keyword-only justification: str
+    sig = inspect.signature(fn)
+    keep = [p for p in sig.parameters.values() if p.kind is not p.VAR_KEYWORD]
+    var_kw = [p for p in sig.parameters.values() if p.kind is p.VAR_KEYWORD]
+    added = inspect.Parameter(JUSTIFICATION_FIELD, inspect.Parameter.KEYWORD_ONLY, annotation=str)
+    return sig.replace(parameters=[*keep, added, *var_kw])
+
+
+def _doc_with_justification(fn: Callable[..., Any]) -> str:
+    # documents justification, so the generated schema carries the ask
+    doc = inspect.getdoc(fn) or fn.__name__
+    line = f"    {JUSTIFICATION_FIELD}: {JUSTIFICATION_PROMPT}"
+    if re.search(r"^\s*Args:\s*$", doc, re.M):
+        return re.sub(r"^(\s*Args:\s*)$", "\\1\n" + line, doc, count=1, flags=re.M)
+    return f"{doc}\n\nArgs:\n{line}"
+
+
+def _journaled(journal: Any, fn: Callable[..., Any], static: str | None = None,
+               expose: bool = False) -> Callable[..., Any]:
+    # each call becomes a TOOL_CALL entry carrying its justification
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        declared = kwargs.pop(JUSTIFICATION_FIELD, None) if expose else None
+        why, meta = _provenance(declared or kwargs.pop(JUSTIFICATION_KWARG, None), static)
+        handle = journal.tool_call(fn.__name__, justification=why, meta=meta, **kwargs)
+        if args:
+            handle.record_input(args=[repr(a)[:200] for a in args])
+        with handle:
+            result = fn(*args, **kwargs)
+            handle.record_output(**{"return": repr(result)[:500]})
+            return result
+
+    if expose:  # aisuite reads the schema off the signature and docstring
+        wrapper.__signature__ = _signature_with_justification(fn)
+        wrapper.__doc__ = _doc_with_justification(fn)
+    return wrapper
+
+
 def journal_tool(journal: Any, justification: str | None = None
                  ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Decorator journaling a tool function as a TOOL_CALL entry (Tier 2 wins)."""
-    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-        @functools.wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            why, meta = _provenance(kwargs.pop(JUSTIFICATION_KWARG, None), justification)
-            handle = journal.tool_call(fn.__name__, justification=why, meta=meta, **kwargs)
-            if args:
-                handle.record_input(args=[repr(a)[:200] for a in args])
-            with handle:
-                result = fn(*args, **kwargs)
-                handle.record_output(**{"return": repr(result)[:500]})
-                return result
-        return wrapper
-    return decorator
+    """Decorator journaling a tool as a TOOL_CALL entry; a model-declared
+    justification (``_journal_justification``) beats the static one."""
+    return lambda fn: _journaled(journal, fn, static=justification)
 
 
-class JustifiedTools(_AisuiteTools):  # type: ignore[misc]
-    """aisuite ``Tools`` that ask the model to justify each call, and journal it."""
+def justified_tool(journal: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a tool so the model must justify each call, and every call is journaled.
 
-    def __init__(self, journal: Any, tools: list[Callable[..., Any]] | None = None) -> None:
-        super().__init__(tools)
-        self._journal = journal
-
-    def tools(self, format: str = "openai") -> list[dict[str, Any]]:
-        """Return the tool schemas with ``justification`` injected."""
-        return [inject_justification_param(spec) for spec in super().tools(format)]
-
-    def execute_tool(self, tool_calls: Any) -> tuple[list[Any], list[Any]]:
-        """Strip each call's justification, journal it, then run the real tool."""
-        calls = tool_calls if isinstance(tool_calls, list) else [tool_calls]
-        results, messages = [], []
-        for call in calls:
-            fn = call["function"] if isinstance(call, dict) else call.function
-            name, raw = ((fn["name"], fn["arguments"]) if isinstance(fn, dict)
-                         else (fn.name, fn.arguments))
-            _, cleaned, why = extract_justification(name, raw)
-            cleaned.pop(JUSTIFICATION_KWARG, None)
-            why, meta = _provenance(why, None)  # aisuite calls are always Tier 2
-            stripped = {"id": call["id"] if isinstance(call, dict) else getattr(call, "id", ""),
-                        "type": "function",
-                        "function": {"name": name, "arguments": json.dumps(cleaned)}}
-            with self._journal.tool_call(name, justification=why, meta=meta, **cleaned) as step:
-                result, message = super().execute_tool(stripped)
-                step.record_output(**{"return": repr(result[0])[:500]})
-            results.extend(result)
-            messages.extend(message)
-        return results, messages
+    The wrapper keeps the original name and docstring but adds a required
+    ``justification`` argument — what puts the field in the generated schema."""
+    return _journaled(journal, fn, expose=True)
 
 
 class JournaledClient:
@@ -136,7 +136,8 @@ class JournaledClient:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
     def create(self, model: str, messages: list[dict[str, Any]], **kwargs: Any) -> Any:
-        """Journal and forward one ``chat.completions.create`` call."""
+        """Journal and forward one call; tools are wrapped with :func:`justified_tool`
+        and ``max_turns`` defaults to 1 (aisuite drops tools without it)."""
         blob = json.dumps(messages, default=repr)
         inputs: dict[str, Any] = {"model": model, "n_messages": len(messages)}
         if self.record_content:
@@ -146,9 +147,8 @@ class JournaledClient:
             inputs["content_chars"] = len(blob)
         tools = kwargs.pop("tools", None)
         if tools is not None:
-            kwargs["tools"] = (tools if isinstance(tools, JustifiedTools)
-                               else JustifiedTools(self.journal, tools))
-            kwargs.setdefault("max_turns", 1)  # aisuite drops tools without it
+            kwargs["tools"] = [justified_tool(self.journal, t) for t in tools]
+            kwargs.setdefault("max_turns", 1)
         with self.journal.tool_call("llm_call", **inputs) as step:
             response = self.client.chat.completions.create(model=model, messages=messages, **kwargs)
             choice = (getattr(response, "choices", None) or [None])[0]

@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import copy
+import inspect
 
 import pytest
 
 from aisuite_journal import (
     JUSTIFICATION_KWARG,
+    JUSTIFICATION_PROMPT,
     extract_justification,
     inject_justification_param,
     journal_tool,
     journaled_tool_calls,
+    justified_tool,
 )
 from execution_journal import Journal
 
@@ -141,6 +144,74 @@ def test_absent_justification_is_recorded_as_missing(journal):
     assert event.justification is None
     assert event.meta == {"justification_missing": True}
     assert "justification_source" not in event.meta
+
+
+def test_injection_description_matches_the_spec_prompt():
+    prop = inject_justification_param(SCHEMA)["parameters"]["properties"]["justification"]
+    assert prop["description"] == JUSTIFICATION_PROMPT
+    assert JUSTIFICATION_PROMPT == (
+        "One sentence: why you are calling this tool right now, given the current goal."
+    )
+
+
+def test_justified_tool_puts_justification_on_the_signature(journal):
+    """aisuite builds each tool schema from the signature, so the field must live there."""
+
+    def github_search(query: str, repo: str) -> dict:
+        """Search a repository.
+
+        Args:
+            query: what to search for
+            repo: which repo
+        """
+        return {"n_hits": 3}
+
+    wrapped = justified_tool(journal, github_search)
+    params = inspect.signature(wrapped).parameters
+
+    assert list(params) == ["query", "repo", "justification"]
+    assert params["justification"].annotation is str
+    assert params["justification"].default is inspect.Parameter.empty  # required
+    assert wrapped.__name__ == "github_search"
+    assert f"justification: {JUSTIFICATION_PROMPT}" in wrapped.__doc__
+    assert "query: what to search for" in wrapped.__doc__  # original Args preserved
+
+
+def test_justified_tool_documents_justification_without_an_args_section(journal):
+    def ping() -> str:
+        """Ping the service."""
+        return "pong"
+
+    doc = justified_tool(journal, ping).__doc__
+    assert doc.startswith("Ping the service.")
+    assert f"Args:\n    justification: {JUSTIFICATION_PROMPT}" in doc
+
+
+def test_justified_tool_strips_justification_before_calling_the_tool(journal):
+    seen = {}
+
+    def github_search(query: str) -> dict:
+        """Search."""
+        seen.update(query=query)
+        return {"n_hits": 3}
+
+    wrapped = justified_tool(journal, github_search)
+    assert wrapped(query="gate", justification="Grounding beats recall.") == {"n_hits": 3}
+
+    assert seen == {"query": "gate"}  # the tool never sees the field
+    event = _entry(journal)
+    assert event.justification == "Grounding beats recall."
+    assert event.meta["justification_source"] == "model"
+    assert event.inputs == {"query": "gate"}
+
+
+def test_justified_tool_keeps_var_keyword_last(journal):
+    def tool(query: str, **extra) -> str:
+        """Search."""
+        return query
+
+    params = list(inspect.signature(justified_tool(journal, tool)).parameters)
+    assert params == ["query", "justification", "extra"]
 
 
 def test_tool_exceptions_are_journaled_and_re_raised(journal):
