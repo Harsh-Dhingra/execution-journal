@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,8 @@ class SQLiteStore:
         self.db_path = Path(db_path)
         if self.db_path.parent and not self.db_path.parent.exists():
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        # one connection shared across threads, so every use is serialised by _lock
+        self._lock = threading.Lock()
         self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         # WAL lets a viewer or export read a run that is still in progress.
@@ -53,6 +56,10 @@ class SQLiteStore:
         A step is written twice: once when it opens (status ``running``, so it
         is visible mid-run) and once when it closes.
         """
+        with self._lock:
+            self._save(event)
+
+    def _save(self, event: JournalEvent) -> None:
         self.conn.execute(
             """
             INSERT INTO events
@@ -80,26 +87,28 @@ class SQLiteStore:
 
     def events_for_run(self, run_id: str) -> list[JournalEvent]:
         """Return a run's events in chronological order."""
-        rows = self.conn.execute(
-            "SELECT payload FROM events WHERE run_id = ? ORDER BY ts_start_ms, rowid",
-            (run_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT payload FROM events WHERE run_id = ? ORDER BY ts_start_ms, rowid",
+                (run_id,),
+            ).fetchall()
         return [_load(row["payload"]) for row in rows]
 
     def runs(self) -> list[dict[str, Any]]:
         """Summarise every run in the file, newest first."""
-        rows = self.conn.execute(
-            """
-            SELECT run_id,
-                   MIN(ts_start_ms)                        AS started_ms,
-                   MAX(ts_end_ms)                          AS ended_ms,
-                   COUNT(*)                                AS n_events,
-                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS n_failed
-            FROM events
-            GROUP BY run_id
-            ORDER BY started_ms DESC
-            """
-        ).fetchall()
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT run_id,
+                       MIN(ts_start_ms) AS started_ms,
+                       MAX(ts_end_ms)   AS ended_ms,
+                       COUNT(*)         AS n_events,
+                       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS n_failed
+                FROM events
+                GROUP BY run_id
+                ORDER BY started_ms DESC
+                """
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def search(self, text: str, run_id: str | None = None) -> list[JournalEvent]:
@@ -115,7 +124,8 @@ class SQLiteStore:
             sql += " AND run_id = ?"
             params.append(run_id)
         sql += " ORDER BY ts_start_ms, rowid"
-        rows = self.conn.execute(sql, params).fetchall()
+        with self._lock:
+            rows = self.conn.execute(sql, params).fetchall()
         return [_load(row["payload"]) for row in rows]
 
     def close(self) -> None:

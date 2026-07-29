@@ -8,6 +8,7 @@ adapters translate framework callbacks into these calls, never the reverse.
 from __future__ import annotations
 
 import functools
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable
 
@@ -16,14 +17,14 @@ from .storage import DEFAULT_DB_PATH, SQLiteStore
 
 _ARG_REPR_LIMIT = 200
 _RETURN_REPR_LIMIT = 500
+# Parent stacks live in a ContextVar keyed by run, so concurrent asyncio tasks and
+# threads each nest independently instead of adopting each other's open steps.
+_PARENTS: ContextVar[dict[str, tuple[str, ...]]] = ContextVar("_ej_parents", default={})
 
 
 def safe_repr(value: Any, limit: int) -> str:
-    """``repr(value)`` clipped to ``limit`` characters, never raising.
-
-    Instrumentation must not break the call it wraps, so an object whose
-    ``__repr__`` fails is recorded as unreprable rather than propagating.
-    """
+    """``repr(value)`` clipped to ``limit`` characters, never raising — instrumentation
+    must not break the call it wraps, so a failing ``__repr__`` is recorded, not raised."""
     try:
         text = repr(value)
     except Exception as exc:  # noqa: BLE001 - any repr failure, however exotic
@@ -35,9 +36,10 @@ class _StepHandle:
     """A live journal entry: a context manager plus chainable enrichers. Clean exit
     closes it COMPLETED; an exception is recorded, closed FAILED, and re-raised."""
 
-    def __init__(self, journal: Journal, event: JournalEvent) -> None:
+    def __init__(self, journal: Journal, event: JournalEvent, token: Any = None) -> None:
         self.journal = journal
         self.event = event
+        self.token = token
 
     def record_input(self, **kwargs: Any) -> _StepHandle:
         """Add evidence about what went into this step."""
@@ -49,11 +51,6 @@ class _StepHandle:
         self.event.outputs.update(kwargs)
         return self
 
-    def record_meta(self, **kwargs: Any) -> _StepHandle:
-        """Add free-form metadata, e.g. ``justification_source="model"``."""
-        self.event.meta.update(kwargs)
-        return self
-
     def artifact(self, path: str | Path, description: str = "") -> _StepHandle:
         """Register a file produced by this step, content-hashed at call time."""
         self.event.artifacts.append(make_artifact(path, description))
@@ -63,7 +60,7 @@ class _StepHandle:
         """Close the entry, persist it, and pop it off the parent stack."""
         self.event.finish(status)
         self.journal._store.save(self.event)
-        self.journal._pop(self.event.event_id)
+        self.journal._pop(self.token)
         return self.event
 
     def __enter__(self) -> _StepHandle:
@@ -97,16 +94,20 @@ class Journal:
         root.finish(Status.COMPLETED)
         self._store.save(root)
         self.root_id = root.event_id
-        self._stack: list[str] = [root.event_id]
 
     def _parent(self) -> str:
-        return self._stack[-1]
+        return _PARENTS.get().get(self.run_id, (self.root_id,))[-1]
 
-    def _pop(self, event_id: str) -> None:  # tolerates out-of-order closes
-        if self._stack and self._stack[-1] == event_id:
-            self._stack.pop()
-        elif event_id in self._stack:
-            self._stack.remove(event_id)
+    def _push(self, event_id: str) -> Any:
+        stacks = dict(_PARENTS.get())
+        stacks[self.run_id] = stacks.get(self.run_id, (self.root_id,)) + (event_id,)
+        return _PARENTS.set(stacks)
+
+    def _pop(self, token: Any) -> None:
+        try:
+            _PARENTS.reset(token)
+        except ValueError:  # closed from a different context than it was opened in
+            pass
 
     def step(
         self, name: str, goal: str | None = None, justification: str | None = None,
@@ -126,8 +127,7 @@ class Journal:
             inputs=dict(inputs), meta=dict(meta or {}),
         )
         self._store.save(event)
-        self._stack.append(event.event_id)
-        return _StepHandle(self, event)
+        return _StepHandle(self, event, self._push(event.event_id))
 
     def tool_call(
         self, name: str, justification: str | None = None, goal: str | None = None,

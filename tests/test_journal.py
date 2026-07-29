@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import threading
+
 import pytest
 
 from execution_journal import EventKind, Journal, Status
@@ -72,6 +75,49 @@ def test_nesting_builds_a_parent_chain(journal):
     with journal.step("sibling"):
         pass
     assert _by_name(journal, "sibling").parent_id == journal.root_id
+
+
+def test_concurrent_threads_record_independently(journal):
+    """A shared connection and a shared parent stack must not lose or mis-parent steps."""
+    failures: list[str] = []
+
+    def worker(i: int) -> None:
+        try:
+            with journal.step(f"worker_{i}") as step:
+                step.record_output(i=i)
+        except Exception as exc:  # noqa: BLE001 - any failure is the thing under test
+            failures.append(repr(exc))
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    workers = [e for e in journal.events() if e.name.startswith("worker_")]
+    assert failures == []
+    assert len(workers) == 8
+    assert {e.parent_id for e in workers} == {journal.root_id}  # siblings, not a chain
+
+
+def test_concurrent_async_tasks_do_not_adopt_each_others_steps(journal):
+    """Interleaved tasks must nest by task, not by wall-clock order."""
+
+    async def task(i: int) -> None:
+        with journal.step(f"task_{i}"):
+            await asyncio.sleep(0.01 * (i % 3 + 1))
+            with journal.step(f"child_{i}"):
+                await asyncio.sleep(0.005)
+
+    async def main() -> None:
+        await asyncio.gather(*(task(i) for i in range(5)))
+
+    asyncio.run(main())
+
+    events = {e.name: e for e in journal.events()}
+    for i in range(5):
+        assert events[f"task_{i}"].parent_id == journal.root_id
+        assert events[f"child_{i}"].parent_id == events[f"task_{i}"].event_id
 
 
 def test_tool_call_uses_the_tool_call_kind(journal):
