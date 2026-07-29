@@ -1,0 +1,13 @@
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.py[cod]
+dist/
+build/
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+examples/demo_output/
+.DS_Store

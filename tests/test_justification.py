@@ -1,0 +1,154 @@
+"""Justification provenance (SPEC 8a) — unit-testable without aisuite installed."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from aisuite_journal import (
+    JUSTIFICATION_KWARG,
+    extract_justification,
+    inject_justification_param,
+    journal_tool,
+    journaled_tool_calls,
+)
+from execution_journal import Journal
+
+SCHEMA = {
+    "name": "github_search",
+    "description": "Search a repository.",
+    "parameters": {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+    },
+}
+
+
+def test_injection_adds_a_required_justification_string():
+    out = inject_justification_param(SCHEMA)
+    prop = out["parameters"]["properties"]["justification"]
+
+    assert prop["type"] == "string"
+    assert "why you are calling this tool" in prop["description"]
+    assert out["parameters"]["required"] == ["query", "justification"]
+
+
+def test_injection_does_not_mutate_the_original_schema():
+    original = copy.deepcopy(SCHEMA)
+    inject_justification_param(SCHEMA)
+    assert SCHEMA == original
+
+
+def test_injection_handles_the_openai_function_wrapper():
+    wrapped = {"type": "function", "function": copy.deepcopy(SCHEMA)}
+    out = inject_justification_param(wrapped)
+    params = out["function"]["parameters"]
+
+    assert "justification" in params["properties"]
+    assert "justification" in params["required"]
+    assert "justification" not in wrapped["function"]["parameters"]["properties"]
+
+
+def test_extraction_strips_the_field_from_tool_arguments():
+    name, args, why = extract_justification(
+        "github_search",
+        '{"query": "approval gate", "justification": "The question references the codebase."}',
+    )
+
+    assert name == "github_search"
+    assert why == "The question references the codebase."
+    assert "justification" not in args
+    assert args["query"] == "approval gate"
+    assert args[JUSTIFICATION_KWARG] == why  # rides along for journal_tool
+
+
+def test_extraction_of_a_missing_justification_never_fabricates():
+    _, args, why = extract_justification("github_search", {"query": "gate"})
+    assert why is None
+    assert args == {"query": "gate"}
+
+
+def test_journaled_tool_calls_reads_a_response_object():
+    class Fn:
+        name = "github_search"
+        arguments = '{"query": "gate", "justification": "Grounding beats recall."}'
+
+    class Call:
+        function = Fn()
+
+    class Message:
+        tool_calls = [Call()]
+
+    class Choice:
+        message = Message()
+
+    class Response:
+        choices = [Choice()]
+
+    assert journaled_tool_calls(Response()) == [
+        ("github_search", {"query": "gate", JUSTIFICATION_KWARG: "Grounding beats recall."},
+         "Grounding beats recall."),
+    ]
+    assert journaled_tool_calls(object()) == []
+
+
+@pytest.fixture()
+def journal(tmp_path):
+    j = Journal(goal="Answer the question", db_path=tmp_path / "j.db")
+    yield j
+    j.close()
+
+
+def _entry(journal, name="github_search"):
+    return next(e for e in journal.events() if e.name == name)
+
+
+def test_model_declared_justification_beats_the_static_one(journal):
+    @journal_tool(journal, justification="Static developer reason.")
+    def github_search(query, **kwargs):
+        return {"n_hits": 3}
+
+    github_search(query="gate", **{JUSTIFICATION_KWARG: "Model reason at decision time."})
+
+    event = _entry(journal)
+    assert event.justification == "Model reason at decision time."
+    assert event.meta["justification_source"] == "model"
+    assert event.inputs == {"query": "gate"}  # the tool never sees the field
+
+
+def test_static_justification_is_used_when_the_model_declares_none(journal):
+    @journal_tool(journal, justification="Retry once against the cached mirror.")
+    def github_search(query):
+        return {"n_hits": 1}
+
+    github_search(query="gate")
+
+    event = _entry(journal)
+    assert event.justification == "Retry once against the cached mirror."
+    assert event.meta["justification_source"] == "developer"
+
+
+def test_absent_justification_is_recorded_as_missing(journal):
+    @journal_tool(journal)
+    def github_search(query):
+        return {"n_hits": 0}
+
+    github_search(query="gate")
+
+    event = _entry(journal)
+    assert event.justification is None
+    assert event.meta == {"justification_missing": True}
+    assert "justification_source" not in event.meta
+
+
+def test_tool_exceptions_are_journaled_and_re_raised(journal):
+    @journal_tool(journal, justification="Because.")
+    def github_search(query):
+        raise RuntimeError("index offline")
+
+    with pytest.raises(RuntimeError, match="index offline"):
+        github_search(query="gate")
+
+    assert _entry(journal).error == "RuntimeError: index offline"
