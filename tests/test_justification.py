@@ -205,6 +205,44 @@ def test_justified_tool_strips_justification_before_calling_the_tool(journal):
     assert event.inputs == {"query": "gate"}
 
 
+def test_justified_tool_survives_arguments_named_like_journal_kwargs(journal):
+    """A tool argument called `name` or `goal` must not collide with Journal.tool_call."""
+    seen = {}
+
+    def create_task(name: str, goal: str, kind: str = "chore") -> str:
+        """Create a task."""
+        seen.update(name=name, goal=goal, kind=kind)
+        return f"{name}:{goal}"
+
+    wrapped = justified_tool(journal, create_task)
+    assert wrapped(name="ship", goal="v0.1", justification="The plan says so.") == "ship:v0.1"
+
+    assert seen == {"name": "ship", "goal": "v0.1", "kind": "chore"}  # tool got everything
+    event = next(e for e in journal.events() if e.name == "create_task")
+    assert event.inputs == {"name": "ship", "goal": "v0.1"}  # recorded, not forwarded as kwargs
+    assert event.goal is None  # the tool's `goal` argument is evidence, not the step's goal
+    assert event.justification == "The plan says so."
+
+
+def test_rider_kwarg_never_leaks_when_both_are_present(journal):
+    """Both justification channels present: neither may reach the tool."""
+    seen = {}
+
+    def search(query: str) -> str:
+        """Search."""
+        seen.update(query=query)
+        return query
+
+    wrapped = justified_tool(journal, search)
+    assert wrapped(query="gate", justification="model reason",
+                   **{JUSTIFICATION_KWARG: "rider reason"}) == "gate"
+
+    assert seen == {"query": "gate"}
+    event = next(e for e in journal.events() if e.name == "search")
+    assert event.justification == "model reason"  # the exposed field wins over the rider
+    assert event.inputs == {"query": "gate"}
+
+
 def test_justified_tool_keeps_var_keyword_last(journal):
     def tool(query: str, **extra) -> str:
         """Search."""
