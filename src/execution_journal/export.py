@@ -169,13 +169,16 @@ def _entry_html(event: JournalEvent) -> str:
         "</div>",
     ]
     if event.goal:
-        out.append(f'<p class="goal"><span class="lbl">Goal</span>{e(event.goal)}</p>')
+        out.append(
+            f'<p class="goal"><span class="lbl">Goal</span>'
+            f'<span class="txt">{e(event.goal)}</span></p>'
+        )
     if event.justification:
         source = event.meta.get("justification_source")
         tag = f'<span class="src">{e(str(source))}</span>' if source else ""
         out.append(
             f'<blockquote class="why"><span class="lbl">Why</span>'
-            f"{e(event.justification)}{tag}</blockquote>"
+            f'<span class="txt">{e(event.justification)}{tag}</span></blockquote>'
         )
     elif event.meta.get("justification_missing"):
         out.append('<p class="why missing">No justification recorded for this step.</p>')
@@ -306,14 +309,16 @@ main { flex: 1 1 auto; min-width: 0; }
 .stamp.open { color: var(--muted); border-style: dashed; border-color: var(--muted); background: none; }
 .dur { margin-left: auto; font-size: 12px; color: var(--muted); }
 .lbl {
-  display: inline-block; min-width: 62px; font-size: 10.5px; letter-spacing: 0.08em;
-  text-transform: uppercase; color: var(--muted);
+  flex: 0 0 auto; min-width: 62px; padding-right: 14px; font-size: 10.5px;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
+.goal, .why, .artifact, .approval { display: flex; align-items: baseline; }
 .goal { margin: 12px 0 0; }
 .why {
   margin: 10px 0 0; padding: 10px 14px; background: var(--why);
   border-left: 3px solid var(--whyline); border-radius: 0 5px 5px 0;
 }
+.why .txt, .goal .txt { flex: 1 1 auto; }
 .why.missing { color: var(--muted); font-style: italic; }
 .src {
   margin-left: 8px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase;
