@@ -18,17 +18,22 @@ _ARG_REPR_LIMIT = 200
 _RETURN_REPR_LIMIT = 500
 
 
-def _truncate(value: Any, limit: int) -> str:  # repr, clipped
-    text = repr(value)
+def safe_repr(value: Any, limit: int) -> str:
+    """``repr(value)`` clipped to ``limit`` characters, never raising.
+
+    Instrumentation must not break the call it wraps, so an object whose
+    ``__repr__`` fails is recorded as unreprable rather than propagating.
+    """
+    try:
+        text = repr(value)
+    except Exception as exc:  # noqa: BLE001 - any repr failure, however exotic
+        text = f"<unreprable {type(value).__name__}: {exc}>"
     return text if len(text) <= limit else text[:limit] + "…"
 
 
 class _StepHandle:
-    """A live journal entry: a context manager plus chainable enrichers.
-
-    Clean exit closes it as COMPLETED; an exception is recorded, closed as
-    FAILED, and re-raised — a failed step is an entry, never a swallowed one.
-    """
+    """A live journal entry: a context manager plus chainable enrichers. Clean exit
+    closes it COMPLETED; an exception is recorded, closed FAILED, and re-raised."""
 
     def __init__(self, journal: Journal, event: JournalEvent) -> None:
         self.journal = journal
@@ -74,11 +79,8 @@ class _StepHandle:
 
 
 class Journal:
-    """An execution journal for one agent run, persisted to one SQLite file.
-
-    ``journal = Journal(goal=...)``; ``with journal.tool_call(name,
-    justification=...) as step:``; ``journal.finish(outcome)``.
-    """
+    """An execution journal for one agent run, persisted to one SQLite file:
+    ``Journal(goal=...)``, ``with journal.tool_call(...)``, ``journal.finish(...)``."""
 
     def __init__(
         self, goal: str, run_id: str | None = None,
@@ -142,11 +144,8 @@ class Journal:
         kind: EventKind = EventKind.ACTION, name: str | None = None,
         meta: dict[str, Any] | None = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        """Decorator factory: journal every call to the wrapped function.
-
-        Arguments and return value are recorded as truncated reprs; exceptions
-        are recorded, then re-raised.
-        """
+        """Decorator factory: journal every call to the wrapped function; arguments
+        and return value are recorded as truncated reprs, exceptions re-raised."""
 
         def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
             @functools.wraps(fn)
@@ -156,11 +155,11 @@ class Journal:
                     justification=justification, kind=kind, meta=meta,
                 )
                 handle.record_input(
-                    args=[_truncate(a, _ARG_REPR_LIMIT) for a in args],
-                    kwargs={k: _truncate(v, _ARG_REPR_LIMIT) for k, v in kwargs.items()})
+                    args=[safe_repr(a, _ARG_REPR_LIMIT) for a in args],
+                    kwargs={k: safe_repr(v, _ARG_REPR_LIMIT) for k, v in kwargs.items()})
                 with handle:
                     result = fn(*args, **kwargs)
-                    handle.record_output(**{"return": _truncate(result, _RETURN_REPR_LIMIT)})
+                    handle.record_output(**{"return": safe_repr(result, _RETURN_REPR_LIMIT)})
                     return result
 
             return wrapper

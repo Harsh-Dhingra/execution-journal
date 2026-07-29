@@ -69,6 +69,19 @@ def test_search_matches_payload_and_scopes_by_run(store):
     assert store.search("no such text") == []
 
 
+def test_search_treats_like_wildcards_literally(store):
+    """`%` and `_` are LIKE wildcards; a substring search must not honour them."""
+    store.save(_event(name="pct", justification="progress was 100% complete"))
+    store.save(_event(name="under", justification="tail_end of the run"))
+    store.save(_event(name="plain", justification="unrelated text"))
+
+    assert [e.name for e in store.search("100%")] == ["pct"]
+    assert [e.name for e in store.search("tail_end")] == ["under"]
+    assert store.search("ta_l_end") == []  # `_` must not match `i`
+    assert [e.name for e in store.search("%")] == ["pct"]  # literal `%`, not "match all"
+    assert store.search("\\") == []  # no payload contains a backslash
+
+
 def test_journal_writes_survive_reopening_the_file(tmp_path):
     db = tmp_path / "run.db"
     journal = Journal(goal="Persisted", db_path=db)

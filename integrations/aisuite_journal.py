@@ -3,13 +3,12 @@
 A required ``justification`` parameter is added to every tool the model sees, so the
 same generation that picks an action also states why; it is stripped before the real
 tool runs and stored with ``meta.justification_source = "model"`` (SPEC 8a).
-Everything here is stdlib-only and imports without aisuite.
 
 Verified end-to-end against aisuite 0.1.14, which builds each tool schema from the
 function *signature* and docstring, forwards ``tools`` only when ``max_turns`` is set,
 and rejects anything that is not an iterable of callables — so :func:`justified_tool`
 adds the parameter to the signature. Callers holding raw JSON schemas instead use
-:func:`inject_justification_param` and :func:`journaled_tool_calls`."""
+:func:`inject_justification_param`/:func:`journaled_tool_calls`."""
 
 from __future__ import annotations
 
@@ -22,12 +21,13 @@ import re
 from types import SimpleNamespace
 from typing import Any, Callable
 
+from execution_journal.journal import safe_repr
+
 JUSTIFICATION_FIELD = "justification"
 JUSTIFICATION_KWARG = "_journal_justification"
 RESERVED = ("name", "goal", "justification", "kind", "meta")  # Journal.step's own kwargs
-JUSTIFICATION_PROMPT = (
+JUSTIFICATION_PROMPT = \
     "One sentence: why you are calling this tool right now, given the current goal."
-)
 
 
 def inject_justification_param(schema: dict[str, Any]) -> dict[str, Any]:
@@ -100,11 +100,11 @@ def _journaled(journal: Any, fn: Callable[..., Any], static: str | None = None,
         extra = {k: v for k, v in kwargs.items() if k in RESERVED}
         handle = journal.tool_call(fn.__name__, justification=why, meta=meta, **safe)
         if args:
-            extra["args"] = [repr(a)[:200] for a in args]
+            extra["args"] = [safe_repr(a, 200) for a in args]
         handle.record_input(**extra)
         with handle:
             result = fn(*args, **kwargs)
-            handle.record_output(**{"return": repr(result)[:500]})
+            handle.record_output(**{"return": safe_repr(result, 500)})
             return result
 
     if expose:  # aisuite reads the schema off the signature and docstring
@@ -115,14 +115,14 @@ def _journaled(journal: Any, fn: Callable[..., Any], static: str | None = None,
 
 def journal_tool(journal: Any, justification: str | None = None
                  ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Decorator journaling a tool as a TOOL_CALL entry; a model-declared justification
-    (``_journal_justification``) beats the static one given here."""
+    """Decorator journaling a tool as a TOOL_CALL entry; a model-declared
+    justification (``_journal_justification``) beats the static one."""
     return lambda fn: _journaled(journal, fn, static=justification)
 
 
 def justified_tool(journal: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Wrap a tool so the model must justify each call; the wrapper keeps the original
-    name and docstring but adds the required ``justification`` argument."""
+    """Wrap a tool so the model must justify each call; the wrapper keeps the tool's
+    name and docstring, adding the required ``justification`` argument."""
     return _journaled(journal, fn, expose=True)
 
 

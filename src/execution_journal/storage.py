@@ -103,9 +103,14 @@ class SQLiteStore:
         return [dict(row) for row in rows]
 
     def search(self, text: str, run_id: str | None = None) -> list[JournalEvent]:
-        """Substring search over the full event payload (goals, justifications, IO)."""
-        sql = "SELECT payload FROM events WHERE payload LIKE ?"
-        params: list[Any] = [f"%{text}%"]
+        """Substring search over the full event payload (goals, justifications, IO).
+
+        The text is matched literally: LIKE's ``%`` and ``_`` wildcards are escaped,
+        so searching for ``100%`` finds ``100%`` and not everything.
+        """
+        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        sql = "SELECT payload FROM events WHERE payload LIKE ? ESCAPE '\\'"
+        params: list[Any] = [f"%{escaped}%"]
         if run_id is not None:
             sql += " AND run_id = ?"
             params.append(run_id)

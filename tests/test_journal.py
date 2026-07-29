@@ -118,6 +118,25 @@ def test_decorator_truncates_long_values(journal):
     assert len(event.outputs["return"]) == 501
 
 
+def test_a_failing_repr_does_not_break_the_wrapped_call(journal):
+    """Instrumentation must never be the reason a call fails."""
+
+    class Unreprable:
+        def __repr__(self):
+            raise ValueError("repr exploded")
+
+    @journal.step_fn()
+    def handle(payload):
+        return "handled"
+
+    assert handle(Unreprable()) == "handled"
+
+    event = _by_name(journal, "handle")
+    assert event.status is Status.COMPLETED
+    assert "unreprable Unreprable" in event.inputs["args"][0]
+    assert "repr exploded" in event.inputs["args"][0]
+
+
 def test_approval_records_authority(journal):
     granted = journal.approval("send_email", granted=True, by="harsh")
     denied = journal.approval("delete_repo", granted=False, by="harsh", reason="Too risky.")
