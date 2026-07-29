@@ -28,7 +28,7 @@ The part I didn't expect to be the interesting part: you can make the model writ
 justification itself. Inject a required `justification` parameter into every tool schema, and
 the same generation that picks the action also states why it picked it.
 
-Repo (MIT): github.com/Harsh-Dhingra/execution-journal
+pip install execution-journal — repo (MIT): github.com/Harsh-Dhingra/execution-journal
 
 What I'd genuinely like to know: if you run local agents, is a model-written justification
 worth the tokens to you, or is a developer-written one enough?
@@ -143,8 +143,8 @@ property into a requirement someone will ask you about.
 
 ### What it is, and what it isn't
 
-It's v0.1: 91 tests, CI on Python 3.10 and 3.12, zero runtime dependencies, and about 0.1 ms of
-overhead per step — noise next to any model call.
+It's v0.1: `pip install execution-journal`, 91 tests, CI on Python 3.10 and 3.12, zero runtime
+dependencies, and about 0.1 ms of overhead per step — noise next to any model call.
 
 It is **not** a dashboard. There's no server, no live view, no CLI. You get a SQLite file and a
 self-contained HTML page you generate on demand and open from `file://`. If you want a

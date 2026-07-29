@@ -14,6 +14,7 @@ A minimal, local-first execution journal for AI agents. One SQLite file per proj
 **Experimental, pre-1.0.** The event schema and the `Journal` API are the parts I expect to keep;
 everything else may move. Treat minor versions as breaking until 1.0.
 
+Published as [`execution-journal`](https://pypi.org/project/execution-journal/) on PyPI.
 What works today: the schema, SQLite storage, the three exports, replay, and Tier 2
 justifications against Anthropic, OpenAI, and aisuite. 91 tests, CI on Python 3.10 and 3.12,
 zero runtime dependencies, ~0.1 ms of overhead per step.
@@ -46,8 +47,7 @@ journal.finish("Answered from code evidence; no email sent.")
 That is the whole adoption story: construct a `Journal`, wrap the steps you care about, call `finish`. Everything lands in `.execution_journal.db`, which you can search, export, replay, or attach to a bug report as-is.
 
 ```bash
-# PyPI release pending; install from source for now
-pip install git+https://github.com/Harsh-Dhingra/execution-journal
+pip install execution-journal
 python examples/demo_agent.py     # no API keys, no network — writes a journal and all three exports
 ```
 
