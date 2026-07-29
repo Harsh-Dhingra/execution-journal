@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 34px 38px; background: #fbfaf6; color: #1b1a17; width: 1180px;
+    font: 14px/1.45 ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  h1 { margin: 0 0 4px; font-size: 17px; letter-spacing: -0.01em; }
+  .sub { color: #6b675e; font-size: 12.5px; margin-bottom: 24px; }
+  .band { border: 1px solid #e0dbcf; background: #fff; border-radius: 9px; padding: 14px 18px; }
+  .band + .arrow { margin: 0; }
+  .cap {
+    font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: #6b675e; margin-bottom: 9px;
+  }
+  .row { display: flex; gap: 12px; }
+  .cell {
+    flex: 1; border: 1px solid #e6e1d5; border-radius: 6px; padding: 10px 12px; background: #fdfcf9;
+  }
+  .cell b { display: block; font-size: 13.5px; margin-bottom: 3px; }
+  .cell span { color: #6b675e; font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .arrow { text-align: center; color: #b0a894; font-size: 15px; padding: 7px 0; letter-spacing: 0.2em; }
+  .core { border-color: #b99a4a; background: #fdfaf1; }
+  .core .cell { border-color: #e3d3ab; background: #f8f2e2; }
+  .core .cap { color: #8a6f28; }
+  .store { border-color: #cdd7c9; background: #f7faf6; }
+  .note { color: #6b675e; font-size: 12px; margin-top: 9px; }
+  .tag {
+    display: inline-block; border: 1px solid #e0dbcf; border-radius: 3px; padding: 1px 7px;
+    font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #6b675e;
+    background: #fff; margin-left: 6px;
+  }
+</style></head><body>
+
+<h1>execution-journal</h1>
+<div class="sub">Logs record what happened. A journal records why.</div>
+
+<div class="band">
+  <div class="cap">Your agent · any framework</div>
+  <div class="row">
+    <div class="cell"><b>aisuite</b><span>supported today</span></div>
+    <div class="cell"><b>LangGraph</b><span>roadmap adapter</span></div>
+    <div class="cell"><b>OpenAI Agents SDK</b><span>roadmap adapter</span></div>
+    <div class="cell"><b>plain Python</b><span>decorator or context manager</span></div>
+  </div>
+</div>
+
+<div class="arrow">▼</div>
+
+<div class="band">
+  <div class="cap">Instrumentation · wraps, never replaces</div>
+  <div class="row">
+    <div class="cell mono">@journal.step_fn()</div>
+    <div class="cell mono">with journal.step(…)</div>
+    <div class="cell mono">journal.tool_call(…)</div>
+    <div class="cell mono">journal.approval(…)</div>
+  </div>
+  <div class="note">Adapters translate framework callbacks into these calls. The event model never learns about frameworks.</div>
+</div>
+
+<div class="arrow">▼ &nbsp;emits</div>
+
+<div class="band core">
+  <div class="cap">Journal event model — the contribution</div>
+  <div class="row">
+    <div class="cell"><b>Intent</b><span class="mono">goal · justification</span></div>
+    <div class="cell"><b>Evidence</b><span class="mono">inputs · outputs · artifacts + hash</span></div>
+    <div class="cell"><b>Authority</b><span class="mono">approval.by · granted / denied</span></div>
+  </div>
+  <div class="note"><b>+ parent_id</b> links every entry into an execution graph, not a flat timeline.<span class="tag">stable contract</span></div>
+</div>
+
+<div class="arrow">▼ &nbsp;append-mostly</div>
+
+<div class="band store">
+  <div class="cap">Local store — one SQLite file per project</div>
+  <div class="row">
+    <div class="cell"><b>Indexed columns + full JSON payload</b><span>schema evolves without migrations</span></div>
+    <div class="cell"><b>No server, no account, no network</b><span>the .db file is the audit deliverable</span></div>
+  </div>
+</div>
+
+<div class="arrow">▼</div>
+
+<div class="row">
+  <div class="band" style="flex:1"><div class="cap">Viewer</div>
+    <div class="cell"><b>Single-file HTML</b><span>tree · timeline · search — “what &amp; why”</span></div></div>
+  <div class="band" style="flex:1"><div class="cap">Replay</div>
+    <div class="cell"><b>Re-drive from any node</b><span>recorded inputs — “reproduce it”</span></div></div>
+  <div class="band" style="flex:1"><div class="cap">Exports</div>
+    <div class="cell"><b>JSON · Markdown · HTML</b><span>portable — “share &amp; archive”</span></div></div>
+</div>
+
+</body></html>

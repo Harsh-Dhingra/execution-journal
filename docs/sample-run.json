@@ -1,0 +1,245 @@
+{
+  "run_id": "184d257a1252",
+  "events": [
+    {
+      "run_id": "184d257a1252",
+      "event_id": "d0576021f0c9",
+      "parent_id": null,
+      "kind": "run_start",
+      "name": "run",
+      "goal": "How does a local desktop agent gate side-effectful actions?",
+      "justification": null,
+      "status": "completed",
+      "ts_start_ms": 1785349151550,
+      "ts_end_ms": 1785349151550,
+      "duration_ms": 0,
+      "inputs": {},
+      "outputs": {},
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {
+        "actor": "research-agent"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "d26d5658e153",
+      "parent_id": "d0576021f0c9",
+      "kind": "plan",
+      "name": "plan",
+      "goal": null,
+      "justification": "The question is about a specific mechanism, so read the code before answering.",
+      "status": "completed",
+      "ts_start_ms": 1785349151550,
+      "ts_end_ms": 1785349151550,
+      "duration_ms": 0,
+      "inputs": {},
+      "outputs": {
+        "plan": "1. Search the codebase for the approval gate. 2. Read the handler. 3. Ask before sending anything. 4. Write the answer to a file."
+      },
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {}
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "6194db28c462",
+      "parent_id": "d0576021f0c9",
+      "kind": "tool_call",
+      "name": "repo_search",
+      "goal": null,
+      "justification": "The question names a local agent app; I should ground the answer in its approval code rather than recall.",
+      "status": "completed",
+      "ts_start_ms": 1785349151550,
+      "ts_end_ms": 1785349151732,
+      "duration_ms": 182,
+      "inputs": {
+        "query": "approval gate",
+        "scope": "src/"
+      },
+      "outputs": {
+        "n_hits": 3,
+        "top_file": "agent/approvals.py"
+      },
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {
+        "justification_source": "model"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "841a72293e00",
+      "parent_id": "6194db28c462",
+      "kind": "action",
+      "name": "rank_hits",
+      "goal": "Pick the file that actually implements the gate",
+      "justification": "Three hits mention approvals; only one defines the gate itself.",
+      "status": "completed",
+      "ts_start_ms": 1785349151676,
+      "ts_end_ms": 1785349151731,
+      "duration_ms": 55,
+      "inputs": {},
+      "outputs": {
+        "chosen": "agent/approvals.py",
+        "reason": "defines require_approval()"
+      },
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {
+        "justification_source": "developer"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "64c9c9351481",
+      "parent_id": "d0576021f0c9",
+      "kind": "tool_call",
+      "name": "read_file",
+      "goal": null,
+      "justification": "I need the exact branch that blocks the action before I describe it.",
+      "status": "completed",
+      "ts_start_ms": 1785349151732,
+      "ts_end_ms": 1785349151817,
+      "duration_ms": 85,
+      "inputs": {
+        "path": "agent/approvals.py"
+      },
+      "outputs": {
+        "lines": 64,
+        "summary": "require_approval() blocks the call until the user answers; denial raises."
+      },
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {
+        "justification_source": "model"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "55c8e3bfee46",
+      "parent_id": "d0576021f0c9",
+      "kind": "approval",
+      "name": "email_findings_to_maintainer",
+      "goal": null,
+      "justification": "Answer the question locally; do not contact anyone.",
+      "status": "denied",
+      "ts_start_ms": 1785349151818,
+      "ts_end_ms": 1785349151818,
+      "duration_ms": 0,
+      "inputs": {},
+      "outputs": {},
+      "artifacts": [],
+      "approval": {
+        "by": "user",
+        "granted": false
+      },
+      "error": null,
+      "meta": {}
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "838a68f34513",
+      "parent_id": "d0576021f0c9",
+      "kind": "tool_call",
+      "name": "fetch_docs",
+      "goal": null,
+      "justification": "The code references a design doc; fetching it would confirm intent.",
+      "status": "failed",
+      "ts_start_ms": 1785349151819,
+      "ts_end_ms": 1785349151881,
+      "duration_ms": 62,
+      "inputs": {
+        "url": "docs.internal/approvals"
+      },
+      "outputs": {},
+      "artifacts": [],
+      "approval": null,
+      "error": "TimeoutError: doc host did not respond within 2s",
+      "meta": {
+        "justification_source": "model"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "8bebd6733f9d",
+      "parent_id": "d0576021f0c9",
+      "kind": "tool_call",
+      "name": "fetch_docs_retry",
+      "goal": "Recover from the doc fetch timeout",
+      "justification": "One retry against the cached mirror before falling back to code-only evidence.",
+      "status": "completed",
+      "ts_start_ms": 1785349151882,
+      "ts_end_ms": 1785349151955,
+      "duration_ms": 73,
+      "inputs": {
+        "source": "local cache"
+      },
+      "outputs": {
+        "hit": true,
+        "note": "cached copy from last week; matches the code"
+      },
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {
+        "justification_source": "developer"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "772a88db6b4a",
+      "parent_id": "d0576021f0c9",
+      "kind": "verification",
+      "name": "write_answer",
+      "goal": "Produce the answer file the user asked for",
+      "justification": "Verify the claim against the code I read before writing it down.",
+      "status": "completed",
+      "ts_start_ms": 1785349151956,
+      "ts_end_ms": 1785349151957,
+      "duration_ms": 1,
+      "inputs": {},
+      "outputs": {
+        "chars": 196
+      },
+      "artifacts": [
+        {
+          "path": "/Users/harsh/journal-ai/examples/demo_output/answer.md",
+          "hash": "sha256:79358d6704fbc7dd",
+          "description": "answer to the user's question"
+        }
+      ],
+      "approval": null,
+      "error": null,
+      "meta": {
+        "justification_source": "developer"
+      }
+    },
+    {
+      "run_id": "184d257a1252",
+      "event_id": "438348af807b",
+      "parent_id": "d0576021f0c9",
+      "kind": "run_end",
+      "name": "run_end",
+      "goal": "How does a local desktop agent gate side-effectful actions?",
+      "justification": null,
+      "status": "completed",
+      "ts_start_ms": 1785349151958,
+      "ts_end_ms": 1785349151958,
+      "duration_ms": 0,
+      "inputs": {},
+      "outputs": {
+        "outcome": "Answered from code evidence; no email sent (approval denied)."
+      },
+      "artifacts": [],
+      "approval": null,
+      "error": null,
+      "meta": {}
+    }
+  ]
+}
