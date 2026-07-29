@@ -3,10 +3,29 @@
 [![tests](https://github.com/Harsh-Dhingra/execution-journal/actions/workflows/ci.yml/badge.svg)](https://github.com/Harsh-Dhingra/execution-journal/actions/workflows/ci.yml)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![status](https://img.shields.io/badge/status-experimental-orange)](#status)
 
 > Logs record what happened. A journal records why: goals, justifications, artifacts, and approvals, linked into a graph you can search and replay.
 
 A minimal, local-first execution journal for AI agents. One SQLite file per project, zero dependencies in the core, and a decorator or context manager as the entire integration cost.
+
+## Status
+
+**Experimental, pre-1.0.** The event schema and the `Journal` API are the parts I expect to keep;
+everything else may move. Treat minor versions as breaking until 1.0.
+
+What works today: the schema, SQLite storage, the three exports, replay, and Tier 2
+justifications against Anthropic, OpenAI, and aisuite. 91 tests, CI on Python 3.10 and 3.12,
+zero runtime dependencies, ~0.1 ms of overhead per step.
+
+What is deliberately not built yet — each has an [issue](https://github.com/Harsh-Dhingra/execution-journal/issues):
+a CLI, an index page across runs, LangGraph and OpenAI Agents SDK adapters, Tier 3 framework
+extraction, an OpenTelemetry exporter. There is **no dashboard and no server** — you get a
+`.db` file and a self-contained HTML page you generate on demand. If you need a team-visible
+view over a fleet of agents, this is not that tool.
+
+Bug reports and adapters are the most useful contributions right now — see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quickstart
 
@@ -38,7 +57,13 @@ python examples/demo_agent.py     # no API keys, no network — writes a journal
 
 ![The HTML journal viewer](docs/screenshot.png)
 
-<sub>Regenerate with `python examples/demo_agent.py && open examples/demo_output/demo.html`.</sub>
+Search filters the entries and the tree together — here, narrowing a run to the failed doc fetch
+and the retry that recovered it, one justification written by the model and one by the developer:
+
+![Searching a run in the viewer](docs/demo.gif)
+
+<sub>Both are the demo run that ships with the repo. Regenerate with
+`python examples/demo_agent.py && open examples/demo_output/demo.html`.</sub>
 
 ## A journal is not a log
 

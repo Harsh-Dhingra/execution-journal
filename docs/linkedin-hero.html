@@ -1,0 +1,104 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    width: 1200px; height: 900px; padding: 40px 52px; background: #fbfaf6; color: #1b1a17;
+    font: 16px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  h1 { font-size: 34px; line-height: 1.22; letter-spacing: -0.02em; font-weight: 640; }
+  h1 .dim { color: #8a857a; }
+  .sub { color: #6b675e; font-size: 15.5px; margin-top: 12px; }
+  .cap {
+    font-size: 11px; letter-spacing: 0.13em; text-transform: uppercase; color: #6b675e;
+    margin-bottom: 10px;
+  }
+  .panel { border: 1px solid #e0dbcf; background: #fff; border-radius: 10px; padding: 20px 22px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .log { font-size: 14.5px; color: #4a463d; }
+  .log div { padding: 3px 0; white-space: nowrap; }
+  .log .lvl { color: #8a857a; }
+  .log .warn { color: #9c2f2f; }
+  .entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .entry-head h2 { font-size: 19px; font-weight: 640; }
+  .kind { font-size: 11.5px; letter-spacing: 0.05em; text-transform: uppercase; color: #6b675e; }
+  .stamp {
+    font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; padding: 2px 9px;
+    border-radius: 3px; border: 1px solid;
+  }
+  .ok { color: #2f6f43; background: #e6f0e7; border-color: #2f6f43; }
+  .bad { color: #9c2f2f; background: #f6e6e4; border-color: #9c2f2f; }
+  .dur { margin-left: auto; font-size: 13px; color: #6b675e; }
+  .row { display: flex; align-items: baseline; margin-top: 13px; }
+  .lbl {
+    flex: 0 0 auto; min-width: 74px; padding-right: 14px; font-size: 10.5px;
+    letter-spacing: 0.1em; text-transform: uppercase; color: #6b675e;
+  }
+  .why {
+    background: #f4efe2; border-left: 3px solid #b99a4a; border-radius: 0 6px 6px 0;
+    padding: 13px 16px; margin-top: 13px; display: flex; align-items: baseline;
+  }
+  .why .txt { flex: 1 1 auto; font-size: 16.5px; }
+  .src {
+    margin-left: 9px; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase;
+    color: #6b675e; border: 1px solid #ddd6c6; border-radius: 3px; padding: 1px 7px;
+    background: #fff; white-space: nowrap;
+  }
+  .io { margin-top: 12px; font-size: 13.5px; color: #4a463d; }
+  .io span { color: #8a857a; }
+  .arrow { text-align: center; color: #b0a894; font-size: 20px; padding: 14px 0 12px; letter-spacing: .25em; }
+  .foot { margin-top: auto; display: flex; align-items: baseline; gap: 14px; color: #6b675e; font-size: 14px; }
+  .foot b { color: #1b1a17; font-size: 15px; }
+  .tag {
+    font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: #6b675e;
+    border: 1px solid #e0dbcf; border-radius: 3px; padding: 2px 8px; background: #fff;
+  }
+</style></head><body>
+
+<h1>Logs record what happened.<br><span class="dim">A journal records why.</span></h1>
+<div class="sub">Same agent, same moment, two records — one of them can answer “why did it do that?”</div>
+
+<div class="cap" style="margin-top:26px">What your logs have</div>
+<div class="panel log mono">
+  <div><span class="lvl">13:41:02 INFO</span>&nbsp; tool=repo_search query="approval gate" hits=3 182ms</div>
+  <div><span class="lvl">13:41:02 INFO</span>&nbsp; tool=read_file path=agent/approvals.py lines=64 83ms</div>
+  <div><span class="warn">13:41:02 WARN</span>&nbsp; tool=fetch_docs TimeoutError: host did not respond</div>
+</div>
+
+<div class="arrow">▼</div>
+
+<div class="cap">What a journal entry has</div>
+<div class="panel">
+  <div class="entry-head">
+    <h2>repo_search</h2><span class="kind">tool_call</span>
+    <span class="stamp ok">completed</span><span class="dur">182 ms</span>
+  </div>
+  <div class="row"><span class="lbl">Goal</span>
+    <span>Ground the answer in the approval code before replying</span></div>
+  <div class="why">
+    <span class="lbl">Why</span>
+    <span class="txt">The question names a local agent app; I should ground the answer in its
+      approval code rather than recall.<span class="src">model</span></span>
+  </div>
+  <div class="io mono"><span>inputs</span> &nbsp;{"query": "approval gate", "scope": "src/"}</div>
+  <div class="io mono"><span>outputs</span> {"n_hits": 3, "top_file": "agent/approvals.py"}</div>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <div class="entry-head">
+    <h2>email_findings_to_maintainer</h2><span class="kind">approval</span>
+    <span class="stamp bad">denied</span><span class="dur">by user</span>
+  </div>
+  <div class="why" style="background:#f6e6e4;border-left-color:#9c2f2f">
+    <span class="lbl">Why</span>
+    <span class="txt">Answer the question locally; do not contact anyone.<span class="src">user</span></span>
+  </div>
+</div>
+
+<div class="foot" style="margin-top:26px">
+  <b>execution-journal</b>
+  <span class="tag">intent</span><span class="tag">evidence</span><span class="tag">authority</span>
+  <span style="margin-left:auto">one SQLite file · zero dependencies · MIT</span>
+</div>
+
+</body></html>
