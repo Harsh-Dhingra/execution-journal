@@ -31,8 +31,18 @@ dependencies = []
 aisuite = ["aisuite", "pydantic>=2"]
 dev = ["pytest"]
 
+[project.urls]
+Homepage = "https://github.com/Harsh-Dhingra/execution-journal"
+Repository = "https://github.com/Harsh-Dhingra/execution-journal"
+Issues = "https://github.com/Harsh-Dhingra/execution-journal/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/execution_journal"]
+
+[tool.hatch.build.targets.sdist]
+# ship the sources, not the launch assets: docs/ is ~560 KB of images
+include = ["src", "tests", "integrations", "examples", "README.md", "LICENSE", "SPEC.md",
+           "CONTRIBUTING.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

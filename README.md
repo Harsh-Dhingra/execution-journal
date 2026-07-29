@@ -55,12 +55,12 @@ python examples/demo_agent.py     # no API keys, no network — writes a journal
 
 `export_html` writes a single self-contained file that opens from `file://` — execution tree on the left, entries on the right, justification set off from everything else. Light and dark follow the system theme.
 
-![The HTML journal viewer](docs/screenshot.png)
+![The HTML journal viewer](https://raw.githubusercontent.com/Harsh-Dhingra/execution-journal/main/docs/screenshot.png)
 
 Search filters the entries and the tree together — here, narrowing a run to the failed doc fetch
 and the retry that recovered it, one justification written by the model and one by the developer:
 
-![Searching a run in the viewer](docs/demo.gif)
+![Searching a run in the viewer](https://raw.githubusercontent.com/Harsh-Dhingra/execution-journal/main/docs/demo.gif)
 
 <sub>Both are the demo run that ships with the repo. Regenerate with
 `python examples/demo_agent.py && open examples/demo_output/demo.html`.</sub>
@@ -140,7 +140,7 @@ A model-declared justification is the agent's **stated** reason at decision time
 
 ## Architecture
 
-![Architecture](docs/architecture.png)
+![Architecture](https://raw.githubusercontent.com/Harsh-Dhingra/execution-journal/main/docs/architecture.png)
 
 ```
      your agent  →  instrumentation  →  journal event model  →  one SQLite file
